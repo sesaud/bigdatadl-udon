@@ -17,7 +17,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 
-  <!-- SheetJS สำหรับอ่านไฟล์ Excel (.xlsx, .xls) และ CSV บนเบราว์เซอร์ -->
+  <!-- SheetJS สำหรับอ่านและส่งออกไฟล์ Excel (.xlsx, .xls) และ CSV -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 
   <!-- Lucide Icons -->
@@ -214,6 +214,26 @@
 
   <!-- ==================== MAIN CONTENT ==================== -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- CONNECTION ALERT BANNER (แสดงเมื่อเชื่อมต่อ API ไม่สำเร็จ) -->
+    <div id="apiErrorBanner" class="hidden rounded-3xl p-5 bg-rose-50/95 border border-rose-200 shadow-sm">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-start gap-3.5">
+          <div class="w-10 h-10 rounded-2xl bg-rose-400 text-white flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="wifi-off" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-rose-900">ไม่สามารถดึงข้อมูลจาก Google Apps Script ได้</h3>
+            <p id="apiErrorText" class="text-sm text-rose-700 mt-0.5">กรุณาตรวจสอบการตั้งค่าสิทธิ์ Web App เป็น "ทุกคน (Anyone)"</p>
+          </div>
+        </div>
+        <button onclick="fetchDashboardData(true)"
+          class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold shadow-sm transition shrink-0">
+          <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+          <span>ลองเชื่อมต่อใหม่</span>
+        </button>
+      </div>
+    </div>
 
     <!-- 1. KPI SUMMARY CARDS -->
     <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
@@ -594,10 +614,11 @@
 
   <!-- ==================== JAVASCRIPT LOGIC ==================== -->
   <script>
-    const DEFAULT_GAS_API_URL = "https://script.google.com/macros/s/AKfycbwa-ho2OKi2sywaaMHTLeUjzkWvB39FTxiuK7r6SbIFLxhtAzgq7DcXt2Gv_IrElMwv/exec";
+    const GAS_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbxXOiobwV-R-LrJJpSKCoI9ZjTB-fzSfDGQ_EjtTHA6BPsHiZcgPOpIv1jSThvq9h6A/exec";
 
     let allSchools = [];
     let filteredSchools = [];
+    let currentModalStaffs = [];
     let currentFilter = 'all';
     let currentSort = { key: 'index', asc: true };
     let chartInstance = null;
@@ -621,6 +642,7 @@
         for (let d = depth; d >= 1; d--) {
           meta.data.forEach((arc, idx) => {
             const props = arc.getProps(['x', 'y', 'startAngle', 'endAngle', 'innerRadius', 'outerRadius'], true);
+            if (props.startAngle === props.endAngle) return;
             ctx.beginPath();
             ctx.arc(props.x, props.y + d, props.outerRadius, props.startAngle, props.endAngle);
             ctx.arc(props.x, props.y + d, props.innerRadius, props.endAngle, props.startAngle, true);
@@ -640,12 +662,12 @@
         if (text.includes('accounts.google.com') || text.includes('ServiceLogin')) {
           throw new Error('สิทธิ์ Apps Script ยังไม่ได้ตั้งเป็น "ทุกคน (Anyone)"');
         }
-        throw new Error('Code.gs ยังส่งค่าเป็นหน้าเว็บเก่า กรุณาอัปเดตฟังก์ชัน doGet/doPost และกด New deployment');
+        throw new Error('รูปแบบข้อมูลตอบกลับไม่ถูกต้อง กรุณาตรวจสอบฟังก์ชัน doGet/doPost ใน Code.gs');
       }
     }
 
     async function gasApiGet(action) {
-      const url = `${DEFAULT_GAS_API_URL}?action=${encodeURIComponent(action)}&_t=${Date.now()}`;
+      const url = `${GAS_WEBAPP_URL}?action=${encodeURIComponent(action)}&_t=${Date.now()}`;
       const res = await fetch(url, { method: 'GET', redirect: 'follow' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const text = await res.text();
@@ -653,7 +675,7 @@
     }
 
     async function gasApiPost(payload) {
-      const res = await fetch(DEFAULT_GAS_API_URL, {
+      const res = await fetch(GAS_WEBAPP_URL, {
         method: 'POST',
         redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -662,6 +684,19 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const text = await res.text();
       return parseGasResponseText(text);
+    }
+
+    function showConnectionError(msg) {
+      const banner = document.getElementById('apiErrorBanner');
+      const textEl = document.getElementById('apiErrorText');
+      if (textEl) textEl.textContent = msg;
+      if (banner) banner.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function hideConnectionError() {
+      const banner = document.getElementById('apiErrorBanner');
+      if (banner) banner.classList.add('hidden');
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -700,7 +735,7 @@
       const box = document.getElementById('toastBox');
       document.getElementById('toastMessage').textContent = msg;
       box.classList.remove('translate-y-20', 'opacity-0');
-      setTimeout(() => box.classList.add('translate-y-20', 'opacity-0'), 4500);
+      setTimeout(() => box.classList.add('translate-y-20', 'opacity-0'), 4200);
     }
 
     async function fetchDashboardData(isInitial) {
@@ -714,13 +749,17 @@
         const res = await gasApiGet('getDashboardData');
         if (refreshIcon) refreshIcon.classList.remove('animate-spin');
         if (res && res.success) {
+          hideConnectionError();
           lastMetaVersion = JSON.stringify(res.meta || {});
           renderDashboard(res);
         } else {
-          showToast('ไม่สามารถโหลดข้อมูลได้: ' + (res?.message || 'กรุณาตรวจสอบการตั้งค่า Apps Script'));
+          const errMsg = res?.message || 'ไม่สามารถโหลดข้อมูลได้ กรุณาตรวจสอบการตั้งค่า Apps Script';
+          showConnectionError(errMsg);
+          showToast(errMsg);
         }
       } catch (err) {
         if (refreshIcon) refreshIcon.classList.remove('animate-spin');
+        showConnectionError(err.message);
         showToast(err.message);
       } finally {
         hideLoader();
@@ -748,11 +787,63 @@
       requestAnimationFrame(step);
     }
 
-    function renderDashboard(data) {
-      const { summary, schools, meta } = data;
-      allSchools = schools || [];
+    function normalizeSchoolRecord(s, idx) {
+      const rawSchool = String(s.school || '').trim();
+      const parts = rawSchool.split(/\s+/);
+      const extractedCode = /^\d{8,12}$/.test(parts[0]) ? parts[0] : '';
+      const extractedName = extractedCode ? parts.slice(1).join(' ') : rawSchool;
 
-      document.getElementById('lastUpdatedText').textContent = meta?.timestamp || '-';
+      const code = String(s.code || extractedCode || '-').trim();
+      const shortName = String(s.shortName || extractedName || rawSchool || '-').trim();
+      const statusArea = String(s.status_area || '').trim();
+      const statusSchool = String(s.status_school || '-').trim();
+      const isConfirmed = typeof s.isConfirmed === 'boolean'
+        ? s.isConfirmed
+        : (statusArea === 'ยืนยัน' || statusSchool === 'ยืนยัน');
+
+      return {
+        index: Number(s.index ?? idx + 1),
+        code,
+        shortName,
+        school: rawSchool || `${code} ${shortName}`,
+        students: Number(s.students) || 0,
+        status_school: statusSchool,
+        status_area: statusArea,
+        isConfirmed,
+        date_school: String(s.date_school || '-'),
+        dltv: String(s.dltv || '-'),
+        dlit: String(s.dlit || '-'),
+        idl: String(s.idl || '-'),
+        awat: String(s.awat || '-'),
+        twoway: String(s.twoway || '-'),
+        responsibles: Array.isArray(s.responsibles) ? s.responsibles : []
+      };
+    }
+
+    function renderDashboard(data) {
+      const rawSchools = Array.isArray(data.schools) ? data.schools : [];
+      allSchools = rawSchools.map((s, idx) => normalizeSchoolRecord(s, idx));
+
+      const rawSummary = data.summary || {};
+      const totalSchools = Number(rawSummary.totalSchools ?? allSchools.length) || 0;
+      const confirmedCount = Number(rawSummary.confirmedCount ?? allSchools.filter(s => s.isConfirmed).length) || 0;
+      const unconfirmedCount = Number(rawSummary.unconfirmedCount ?? Math.max(0, totalSchools - confirmedCount)) || 0;
+      const totalStudents = Number(rawSummary.totalStudents ?? allSchools.reduce((sum, s) => sum + s.students, 0)) || 0;
+      const confirmedStudents = Number(rawSummary.confirmedStudents ?? allSchools.filter(s => s.isConfirmed).reduce((sum, s) => sum + s.students, 0)) || 0;
+      const confirmedPercent = rawSummary.confirmedPercent ?? (totalSchools > 0 ? ((confirmedCount / totalSchools) * 100).toFixed(1) : '0.0');
+      const unconfirmedPercent = rawSummary.unconfirmedPercent ?? (totalSchools > 0 ? ((unconfirmedCount / totalSchools) * 100).toFixed(1) : '0.0');
+
+      const summary = {
+        totalSchools,
+        confirmedCount,
+        unconfirmedCount,
+        totalStudents,
+        confirmedStudents,
+        confirmedPercent,
+        unconfirmedPercent
+      };
+
+      document.getElementById('lastUpdatedText').textContent = data.meta?.timestamp || new Date().toLocaleString('th-TH');
 
       animateNumber('kpiTotalSchools', summary.totalSchools);
       animateNumber('kpiConfirmed', summary.confirmedCount);
@@ -917,7 +1008,9 @@
             (u.staff_name || '').toLowerCase().includes(query) ||
             (u.username || '').toLowerCase().includes(query)
           );
-          const schoolMatch = (s.school || '').toLowerCase().includes(query);
+          const schoolMatch = (s.school || '').toLowerCase().includes(query) ||
+                              (s.code || '').toLowerCase().includes(query) ||
+                              (s.shortName || '').toLowerCase().includes(query);
           return schoolMatch || staffMatch;
         }
         return true;
@@ -996,7 +1089,7 @@
             <td class="py-3.5 px-2.5 text-center">${renderServiceBadge(s.awat)}</td>
             <td class="py-3.5 px-2.5 text-center">${renderServiceBadge(s.twoway)}</td>
             <td class="py-3.5 px-4 text-center">
-              <button onclick="openStaffModal('${escapeHtml(s.code)}')"
+              <button onclick="openStaffModal(${idx})"
                 class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-50/90 hover:bg-indigo-500 text-indigo-600 hover:text-white border border-indigo-200/80 hover:border-indigo-500 shadow-2xs transition active:scale-95">
                 <i data-lucide="user-check" class="w-4 h-4"></i>
                 <span>ดูผู้รับผิดชอบ</span>
@@ -1011,8 +1104,8 @@
     }
 
     // ==================== PREMIUM STAFF MODAL ====================
-    function openStaffModal(schoolCode) {
-      const school = allSchools.find(s => s.code === schoolCode);
+    function openStaffModal(filteredIndex) {
+      const school = filteredSchools[filteredIndex];
       if (!school) return;
 
       document.getElementById('modalSchoolName').textContent = school.shortName;
@@ -1022,9 +1115,9 @@
         : '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 font-semibold">ยังไม่ยืนยันข้อมูล</span>';
 
       const listEl = document.getElementById('modalStaffList');
-      const staffs = school.responsibles || [];
+      currentModalStaffs = school.responsibles || [];
 
-      if (staffs.length === 0) {
+      if (currentModalStaffs.length === 0) {
         listEl.innerHTML = `
           <div class="p-6 text-center rounded-2xl bg-white border border-indigo-100">
             <p class="text-base font-semibold text-slate-700">ยังไม่มีข้อมูลผู้รับผิดชอบในระบบ</p>
@@ -1032,8 +1125,9 @@
           </div>
         `;
       } else {
-        listEl.innerHTML = staffs.map((st, idx) => {
-          const initial = st.staff_name.replace(/^(นาย|นางสาว|นาง|ว่าที่ร้อยตรี|ดร\.)\s*/g, '').charAt(0) || 'จ';
+        listEl.innerHTML = currentModalStaffs.map((st, idx) => {
+          const staffName = String(st.staff_name || '-');
+          const initial = staffName.replace(/^(นาย|นางสาว|นาง|ว่าที่ร้อยตรี|ดร\.)\s*/g, '').charAt(0) || 'จ';
           return `
             <div class="p-4 sm:p-5 rounded-2xl bg-white border border-indigo-100/80 shadow-sm hover:shadow-md transition space-y-3">
               <div class="flex items-center justify-between gap-3">
@@ -1043,10 +1137,10 @@
                   </div>
                   <div>
                     <span class="text-xs font-medium text-indigo-500">ผู้รับผิดชอบคนที่ ${idx + 1}</span>
-                    <h4 class="text-base sm:text-lg font-bold text-slate-700 leading-snug">${escapeHtml(st.staff_name)}</h4>
+                    <h4 class="text-base sm:text-lg font-bold text-slate-700 leading-snug">${escapeHtml(staffName)}</h4>
                   </div>
                 </div>
-                <button onclick="copyText('${escapeHtml(st.staff_name)}')" title="คัดลอกชื่อ-สกุล"
+                <button onclick="copyStaffName(${idx})" title="คัดลอกชื่อ-สกุล"
                   class="p-2 rounded-xl bg-indigo-50/60 hover:bg-indigo-100 text-slate-500 hover:text-indigo-600 border border-indigo-100 transition">
                   <i data-lucide="copy" class="w-4 h-4"></i>
                 </button>
@@ -1055,19 +1149,19 @@
               <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-indigo-50 text-sm">
                 <div class="p-2.5 rounded-xl bg-indigo-50/40">
                   <span class="text-slate-400 block text-xs">UserName ระบบ</span>
-                  <span class="font-mono font-semibold text-slate-700">${escapeHtml(st.username)}</span>
+                  <span class="font-mono font-semibold text-slate-700">${escapeHtml(st.username || '-')}</span>
                 </div>
                 <div class="p-2.5 rounded-xl bg-emerald-50/45">
                   <span class="text-slate-400 block text-xs">สถานะบัญชี</span>
-                  <span class="font-semibold text-emerald-600">${escapeHtml(st.status)}</span>
+                  <span class="font-semibold text-emerald-600">${escapeHtml(st.status || '-')}</span>
                 </div>
                 <div class="p-2.5 rounded-xl bg-sky-50/45">
                   <span class="text-slate-400 block text-xs">ช่องทางติดต่อ</span>
-                  <span class="font-medium text-slate-700">${escapeHtml(st.contact)}</span>
+                  <span class="font-medium text-slate-700">${escapeHtml(st.contact || '-')}</span>
                 </div>
                 <div class="p-2.5 rounded-xl bg-purple-50/40">
                   <span class="text-slate-400 block text-xs">อัปเดตล่าสุด</span>
-                  <span class="font-medium text-slate-700 tabular-nums">${escapeHtml(st.update_date)}</span>
+                  <span class="font-medium text-slate-700 tabular-nums">${escapeHtml(st.update_date || '-')}</span>
                 </div>
               </div>
             </div>
@@ -1086,8 +1180,12 @@
       if (e.target.id === 'staffModal') closeStaffModal();
     }
 
-    function copyText(txt) {
-      navigator.clipboard.writeText(txt).then(() => showToast('คัดลอก "' + txt + '" เรียบร้อยแล้ว'));
+    function copyStaffName(idx) {
+      const staff = currentModalStaffs[idx];
+      if (!staff || !staff.staff_name) return;
+      navigator.clipboard.writeText(staff.staff_name).then(() => {
+        showToast('คัดลอก "' + staff.staff_name + '" เรียบร้อยแล้ว');
+      });
     }
 
     // ==================== UPLOAD EXCEL / CSV MODAL ====================
@@ -1177,6 +1275,7 @@
         const actionName = activeUploadMode === 'schools' ? 'updateSchoolsFromUpload' : 'updateUsersFromUpload';
         const res = await gasApiPost({ action: actionName, rows: parsedUploadRows });
         if (res && res.success) {
+          hideConnectionError();
           lastMetaVersion = JSON.stringify(res.meta || {});
           renderDashboard(res);
           showToast('อัปเดตข้อมูลลง Google Sheet สำเร็จ!');
@@ -1191,13 +1290,14 @@
     }
 
     async function confirmResetInitial() {
-      if (!confirm('ต้องการคืนค่าฐานข้อมูลกลับไปใช้ข้อมูลตั้งต้นจากไฟล์แนบ (63 โรงเรียน / 65 เจ้าหน้าที่) ใช่หรือไม่?')) return;
+      if (!confirm('ต้องการคืนค่าฐานข้อมูลกลับไปใช้ข้อมูลตั้งต้น (63 โรงเรียน / 65 เจ้าหน้าที่) ใช่หรือไม่?')) return;
       closeUploadModal();
       showLoader('กำลังคืนค่าข้อมูลตั้งต้น', 'โปรดรอสักครู่...');
 
       try {
         const res = await gasApiPost({ action: 'resetToInitialData' });
         if (res && res.success) {
+          hideConnectionError();
           lastMetaVersion = JSON.stringify(res.meta || {});
           renderDashboard(res);
           showToast('คืนค่าข้อมูลตั้งต้นเรียบร้อยแล้ว');
