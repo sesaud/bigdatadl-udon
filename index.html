@@ -594,8 +594,7 @@
 
   <!-- ==================== JAVASCRIPT LOGIC ==================== -->
   <script>
-    // ★★★ วางลิงก์ Web App URL (/exec) จาก Google Apps Script ที่นี่ ★★★
-    const DEFAULT_GAS_API_URL = "https://script.google.com/macros/s/AKfycbxUgWTx4tQQYt7P1gXGiuzaDucgxqAzO4pOTdbKkmf3kh3nwcMh21owhzQDTeaeuf9A/exec";
+    const DEFAULT_GAS_API_URL = "https://script.google.com/macros/s/AKfycbwa-ho2OKi2sywaaMHTLeUjzkWvB39FTxiuK7r6SbIFLxhtAzgq7DcXt2Gv_IrElMwv/exec";
 
     let allSchools = [];
     let filteredSchools = [];
@@ -634,24 +633,26 @@
       }
     };
 
-    function isApiConfigured() {
-      return DEFAULT_GAS_API_URL && !DEFAULT_GAS_API_URL.includes('ใส่_DEPLOYMENT_ID_ของคุณที่นี่');
+    function parseGasResponseText(text) {
+      try {
+        return JSON.parse(text);
+      } catch (e) {
+        if (text.includes('accounts.google.com') || text.includes('ServiceLogin')) {
+          throw new Error('สิทธิ์ Apps Script ยังไม่ได้ตั้งเป็น "ทุกคน (Anyone)"');
+        }
+        throw new Error('Code.gs ยังส่งค่าเป็นหน้าเว็บเก่า กรุณาอัปเดตฟังก์ชัน doGet/doPost และกด New deployment');
+      }
     }
 
     async function gasApiGet(action) {
-      if (!isApiConfigured()) {
-        throw new Error('กรุณาใส่ลิงก์ Web App (/exec) ในตัวแปร DEFAULT_GAS_API_URL ก่อนใช้งาน');
-      }
       const url = `${DEFAULT_GAS_API_URL}?action=${encodeURIComponent(action)}&_t=${Date.now()}`;
       const res = await fetch(url, { method: 'GET', redirect: 'follow' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      return await res.json();
+      const text = await res.text();
+      return parseGasResponseText(text);
     }
 
     async function gasApiPost(payload) {
-      if (!isApiConfigured()) {
-        throw new Error('กรุณาใส่ลิงก์ Web App (/exec) ในตัวแปร DEFAULT_GAS_API_URL ก่อนใช้งาน');
-      }
       const res = await fetch(DEFAULT_GAS_API_URL, {
         method: 'POST',
         redirect: 'follow',
@@ -659,7 +660,8 @@
         body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      return await res.json();
+      const text = await res.text();
+      return parseGasResponseText(text);
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -667,7 +669,6 @@
       fetchDashboardData(true);
 
       setInterval(async () => {
-        if (!isApiConfigured()) return;
         try {
           const res = await gasApiGet('checkUpdateVersion');
           if (res && res.success) {
@@ -699,7 +700,7 @@
       const box = document.getElementById('toastBox');
       document.getElementById('toastMessage').textContent = msg;
       box.classList.remove('translate-y-20', 'opacity-0');
-      setTimeout(() => box.classList.add('translate-y-20', 'opacity-0'), 3500);
+      setTimeout(() => box.classList.add('translate-y-20', 'opacity-0'), 4500);
     }
 
     async function fetchDashboardData(isInitial) {
@@ -716,7 +717,7 @@
           lastMetaVersion = JSON.stringify(res.meta || {});
           renderDashboard(res);
         } else {
-          showToast('ไม่สามารถโหลดข้อมูลได้: ' + (res?.message || 'กรุณาตรวจสอบลิงก์ GAS API'));
+          showToast('ไม่สามารถโหลดข้อมูลได้: ' + (res?.message || 'กรุณาตรวจสอบการตั้งค่า Apps Script'));
         }
       } catch (err) {
         if (refreshIcon) refreshIcon.classList.remove('animate-spin');
